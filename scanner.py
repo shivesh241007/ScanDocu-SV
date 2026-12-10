@@ -10,12 +10,11 @@ from collections.abc import Callable
 import cv2
 import numpy as np
 
-# Tuned for typical photographed pages. Named so they are explainable, not magic.
 BLUR_KERNEL = (5, 5)
 CANNY_LOW = 75
 CANNY_HIGH = 200
-CONTOUR_APPROX_EPSILON = 0.02  # fraction of the contour perimeter
-MIN_PAGE_AREA_RATIO = 0.10  # a page must cover at least 10% of the frame
+CONTOUR_APPROX_EPSILON = 0.02
+MIN_PAGE_AREA_RATIO = 0.10
 ADAPTIVE_BLOCK_SIZE = 11
 ADAPTIVE_C = 2
 
@@ -44,7 +43,6 @@ def find_page_contour(edges: np.ndarray) -> np.ndarray | None:
         return None
 
     frame_area = edges.shape[0] * edges.shape[1]
-    # Largest first: once one is too small, every remaining one is too.
     for contour in sorted(contours, key=cv2.contourArea, reverse=True):
         if cv2.contourArea(contour) < MIN_PAGE_AREA_RATIO * frame_area:
             break
@@ -60,9 +58,8 @@ def order_corners(points: np.ndarray) -> np.ndarray:
     pts = np.asarray(points, dtype=np.float32).reshape(4, 2)
     ordered = np.zeros((4, 2), dtype=np.float32)
 
-    # TL has the smallest x+y, BR the largest; TR has the smallest y-x, BL the largest.
     coordinate_sum = pts.sum(axis=1)
-    coordinate_diff = np.diff(pts, axis=1).ravel()  # y - x
+    coordinate_diff = np.diff(pts, axis=1).ravel()
     ordered[0] = pts[np.argmin(coordinate_sum)]
     ordered[2] = pts[np.argmax(coordinate_sum)]
     ordered[1] = pts[np.argmin(coordinate_diff)]
@@ -144,6 +141,5 @@ def scan_document(image: np.ndarray, mode: str = "bw") -> np.ndarray:
 
     edges = detect_edges(preprocess(image))
     corners = find_page_contour(edges)
-    # Documented fallback: no page found -> filter the whole frame unchanged.
     page = warp(image, corners) if corners is not None else image
     return apply_filter(page, mode)

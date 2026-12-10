@@ -3,10 +3,10 @@ from inspect import signature
 
 
 def test_modules_import_without_side_effects() -> None:
-    import app  # noqa: F401
-    import batch  # noqa: F401
-    import scanner  # noqa: F401
-    import sources  # noqa: F401
+    import app
+    import batch
+    import scanner
+    import sources
 
 
 def test_scan_document_signature() -> None:
