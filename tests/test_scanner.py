@@ -12,6 +12,7 @@ from scanner import (
     bw_scan,
     close_edges,
     color_scan,
+    detect_page,
     find_page_contour,
     lightened,
     order_corners,
@@ -119,6 +120,17 @@ def test_scan_document_without_page_falls_back_to_full_frame() -> None:
     blank = np.full((100, 120, 3), 200, dtype=np.uint8)
     result = scan_document(blank, "bw")
     assert result.shape == (100, 120)
+
+
+def test_detect_page_returns_none_on_blank() -> None:
+    blank = np.full((100, 120, 3), 200, dtype=np.uint8)
+    assert detect_page(blank) is None
+
+
+def test_detect_page_finds_synthetic_page() -> None:
+    corners = detect_page(make_page_image())
+    assert corners is not None
+    assert corners.shape == (4, 2)
 
 
 def test_downscale_for_detection_bounds_long_edge() -> None:

@@ -195,6 +195,22 @@ def apply_filter(image: np.ndarray, mode: str) -> np.ndarray:
     return FILTERS[mode](image)
 
 
+def detect_page(image: np.ndarray) -> np.ndarray | None:
+    """Return the page corners in *image* (TL, TR, BR, BL), or None if not found."""
+    detection_image, scale = _downscale_for_detection(image)
+    edges = detect_edges(preprocess(detection_image))
+    corners = find_page_contour(edges)
+    if corners is None:
+        corners = find_page_contour(close_edges(edges))
+    if corners is None:
+        return None
+    corners = corners * np.array(scale, dtype=np.float32)
+    height, width = image.shape[:2]
+    corners[:, 0] = np.clip(corners[:, 0], 0, width - 1)
+    corners[:, 1] = np.clip(corners[:, 1], 0, height - 1)
+    return corners
+
+
 def scan_document(image: np.ndarray, mode: str = "bw") -> np.ndarray:
     """Perspective-correct *image* and apply the filter selected by *mode*.
 
@@ -214,15 +230,6 @@ def scan_document(image: np.ndarray, mode: str = "bw") -> np.ndarray:
     if image.size == 0 or image.ndim not in (2, 3):
         raise ValueError("image must be a non-empty 2D or 3D numpy array")
 
-    detection_image, scale = _downscale_for_detection(image)
-    edges = detect_edges(preprocess(detection_image))
-    corners = find_page_contour(edges)
-    if corners is None:
-        corners = find_page_contour(close_edges(edges))
-    if corners is not None:
-        corners = corners * np.array(scale, dtype=np.float32)
-        height, width = image.shape[:2]
-        corners[:, 0] = np.clip(corners[:, 0], 0, width - 1)
-        corners[:, 1] = np.clip(corners[:, 1], 0, height - 1)
+    corners = detect_page(image)
     page = warp(image, corners) if corners is not None else image
     return apply_filter(page, mode)
