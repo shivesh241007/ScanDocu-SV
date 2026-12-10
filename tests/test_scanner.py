@@ -6,6 +6,8 @@ import numpy as np
 import pytest
 
 from scanner import (
+    DETECTION_MAX_EDGE,
+    _downscale_for_detection,
     bw_scan,
     close_edges,
     find_page_contour,
@@ -78,6 +80,31 @@ def test_scan_document_without_page_falls_back_to_full_frame() -> None:
     blank = np.full((100, 120, 3), 200, dtype=np.uint8)
     result = scan_document(blank, "bw")
     assert result.shape == (100, 120)
+
+
+def test_downscale_for_detection_bounds_long_edge() -> None:
+    image = np.zeros((3000, 4000, 3), dtype=np.uint8)
+    resized, (scale_x, scale_y) = _downscale_for_detection(image)
+    assert max(resized.shape[:2]) <= DETECTION_MAX_EDGE
+    assert scale_x == pytest.approx(4000 / resized.shape[1])
+    assert scale_y == pytest.approx(3000 / resized.shape[0])
+
+
+def test_downscale_for_detection_keeps_small_images() -> None:
+    image = np.zeros((400, 300, 3), dtype=np.uint8)
+    resized, scale = _downscale_for_detection(image)
+    assert resized is image
+    assert scale == (1.0, 1.0)
+
+
+def test_scan_document_handles_high_resolution_page() -> None:
+    image = np.full((2000, 3000, 3), 30, dtype=np.uint8)
+    page = np.array([[300, 250], [2700, 200], [2750, 1750], [250, 1700]], dtype=np.int32)
+    cv2.fillConvexPoly(image, page, (245, 245, 245))
+    result = scan_document(image, "bw")
+    assert result.ndim == 2
+    assert result.shape[0] > 1000
+    assert result.shape[1] > 1000
 
 
 def test_find_page_contour_rejects_thin_shapes() -> None:

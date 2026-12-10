@@ -18,7 +18,9 @@ MIN_PAGE_AREA_RATIO = 0.10
 MIN_ASPECT_RATIO = 0.2
 MAX_ASPECT_RATIO = 5.0
 EDGE_CLOSE_KERNEL = (5, 5)
-ADAPTIVE_BLOCK_SIZE = 11
+DETECTION_MAX_EDGE = 1600
+ADAPTIVE_BLOCK_DIVISOR = 100
+MIN_ADAPTIVE_BLOCK_SIZE = 11
 ADAPTIVE_C = 2
 
 
@@ -27,6 +29,23 @@ def _to_gray(image: np.ndarray) -> np.ndarray:
     if image.ndim == 2:
         return image
     return cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+
+
+def _downscale_for_detection(
+    image: np.ndarray,
+) -> tuple[np.ndarray, tuple[float, float]]:
+    """Return an image bounded to DETECTION_MAX_EDGE plus the scale back to the original."""
+    height, width = image.shape[:2]
+    longest = max(height, width)
+    if longest <= DETECTION_MAX_EDGE:
+        return image, (1.0, 1.0)
+    factor = DETECTION_MAX_EDGE / longest
+    resized = cv2.resize(
+        image,
+        (max(int(width * factor), 1), max(int(height * factor), 1)),
+        interpolation=cv2.INTER_AREA,
+    )
+    return resized, (width / resized.shape[1], height / resized.shape[0])
 
 
 def preprocess(image: np.ndarray) -> np.ndarray:
@@ -112,6 +131,13 @@ def warp(image: np.ndarray, corners: np.ndarray) -> np.ndarray:
     return cv2.warpPerspective(image, matrix, (width, height))
 
 
+def _adaptive_block_size(image: np.ndarray) -> int:
+    """Pick an odd threshold window that scales with image resolution."""
+    longest = max(image.shape[:2])
+    size = max(MIN_ADAPTIVE_BLOCK_SIZE, longest // ADAPTIVE_BLOCK_DIVISOR)
+    return size if size % 2 == 1 else size + 1
+
+
 def bw_scan(image: np.ndarray) -> np.ndarray:
     """Adaptive-threshold *image* into a crisp black-and-white document."""
     return cv2.adaptiveThreshold(
@@ -119,7 +145,7 @@ def bw_scan(image: np.ndarray) -> np.ndarray:
         maxValue=255,
         adaptiveMethod=cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
         thresholdType=cv2.THRESH_BINARY,
-        blockSize=ADAPTIVE_BLOCK_SIZE,
+        blockSize=_adaptive_block_size(image),
         C=ADAPTIVE_C,
     )
 
@@ -155,9 +181,15 @@ def scan_document(image: np.ndarray, mode: str = "bw") -> np.ndarray:
     if image.size == 0 or image.ndim not in (2, 3):
         raise ValueError("image must be a non-empty 2D or 3D numpy array")
 
-    edges = detect_edges(preprocess(image))
+    detection_image, scale = _downscale_for_detection(image)
+    edges = detect_edges(preprocess(detection_image))
     corners = find_page_contour(edges)
     if corners is None:
         corners = find_page_contour(close_edges(edges))
+    if corners is not None:
+        corners = corners * np.array(scale, dtype=np.float32)
+        height, width = image.shape[:2]
+        corners[:, 0] = np.clip(corners[:, 0], 0, width - 1)
+        corners[:, 1] = np.clip(corners[:, 1], 0, height - 1)
     page = warp(image, corners) if corners is not None else image
     return apply_filter(page, mode)
