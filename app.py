@@ -5,19 +5,32 @@ Wires input sources -> scanner.scan_document -> output. Holds no image-processin
 from __future__ import annotations
 
 import argparse
+from contextlib import closing
 from pathlib import Path
 
 import cv2
+import numpy as np
 
 from scanner import FILTERS, scan_document
+from sources import from_file, from_webcam
+
+WINDOW_NAME = "ScanDocu"
+SPACE_KEY = 32
+ESC_KEY = 27
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """Parse command-line arguments."""
     parser = argparse.ArgumentParser(
-        description="Scan a document photo into a cleaned image."
+        description="Scan a document photo from a file or a webcam."
     )
-    parser.add_argument("--input", required=True, help="Path to the input image.")
+    parser.add_argument(
+        "--source",
+        choices=("file", "webcam"),
+        default="file",
+        help="Where the image comes from (default: file).",
+    )
+    parser.add_argument("--input", help="Path to the input image (file source).")
     parser.add_argument("--output", required=True, help="Path to write the scanned image.")
     parser.add_argument(
         "--filter",
@@ -29,22 +42,46 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def save_image(image: np.ndarray, path: Path) -> None:
+    """Write *image* to *path*, creating parent folders as needed."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not cv2.imwrite(str(path), image):
+        raise SystemExit(f"Could not write image: {path}")
+    print(f"Saved {path}")
+
+
+def run_webcam(output: Path, mode: str) -> int:
+    """Preview the webcam; SPACE scans and saves the current frame, ESC quits."""
+    try:
+        with closing(from_webcam()) as frames:
+            for frame in frames:
+                cv2.imshow(WINDOW_NAME, frame)
+                key = cv2.waitKey(1) & 0xFF
+                if key == ESC_KEY:
+                    return 0
+                if key == SPACE_KEY:
+                    save_image(scan_document(frame, mode), output)
+                    return 0
+    except RuntimeError as error:
+        raise SystemExit(str(error)) from error
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
-    """Run one file through the scanner and write the result."""
+    """Run one capture through the scanner and write the result."""
     args = parse_args(argv)
-
-    image = cv2.imread(args.input)
-    if image is None:
-        raise SystemExit(f"Could not read image: {args.input}")
-
-    scanned = scan_document(image, args.mode)
-
     output = Path(args.output)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    if not cv2.imwrite(str(output), scanned):
-        raise SystemExit(f"Could not write image: {output}")
 
-    print(f"Saved {output}")
+    if args.source == "webcam":
+        return run_webcam(output, args.mode)
+
+    if not args.input:
+        raise SystemExit("--input is required when --source is file")
+    try:
+        image = from_file(args.input)
+    except FileNotFoundError as error:
+        raise SystemExit(str(error)) from error
+    save_image(scan_document(image, args.mode), output)
     return 0
 
 

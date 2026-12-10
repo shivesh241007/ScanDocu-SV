@@ -21,6 +21,15 @@ python -m venv .venv
 pip install -r requirements.txt -r requirements-dev.txt
 ```
 
+## Usage
+
+```powershell
+python app.py --source file --input tests\samples\page_skewed.png --output out\scan.png --filter bw
+python app.py --source webcam --output out\webcam_scan.png --filter bw
+```
+
+With the webcam source, press **SPACE** to scan the current frame or **ESC** to quit.
+
 ## Verify
 
 ```powershell
@@ -30,7 +39,6 @@ pytest -q
 
 ## Status
 
-Milestone M3: core pipeline (`scanner.py`) with all four filters (`original`, `lightened`, `bw`,
-`color`), high-resolution detection downscaling, page-shape validation, an edge-closing retry, and
-the documented fallback, plus a file CLI (`app.py`). Webcam, batch/PDF, and web upload are not
-implemented yet.
+Milestone M4: file and webcam input (`sources.py`), the core pipeline with all four filters,
+high-resolution detection downscaling, page-shape validation, an edge-closing retry, and the
+documented fallback, plus a CLI (`app.py`). Batch/PDF and web upload are not implemented yet.
