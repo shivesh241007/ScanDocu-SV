@@ -7,10 +7,13 @@ import pytest
 
 from scanner import (
     DETECTION_MAX_EDGE,
+    FILTERS,
     _downscale_for_detection,
     bw_scan,
     close_edges,
+    color_scan,
     find_page_contour,
+    lightened,
     order_corners,
     scan_document,
 )
@@ -47,6 +50,42 @@ def test_bw_scan_is_binary() -> None:
     result = bw_scan(gray)
     assert result.dtype == np.uint8
     assert {int(value) for value in np.unique(result)} <= {0, 255}
+
+
+def test_all_documented_filters_are_registered() -> None:
+    assert set(FILTERS) == {"original", "lightened", "bw", "color"}
+
+
+def test_original_filter_returns_warped_page() -> None:
+    result = scan_document(make_page_image(), "original")
+    assert result.ndim == 3
+    assert result.shape[0] < 480
+    assert result.shape[1] < 640
+
+
+def test_lightened_keeps_grayscale_detail() -> None:
+    gradient = np.tile(np.arange(256, dtype=np.uint8), (20, 1))
+    result = lightened(gradient)
+    assert result.ndim == 2
+    assert result.dtype == np.uint8
+    assert len(np.unique(result)) > 2
+
+
+def test_color_scan_whitens_background_and_keeps_ink() -> None:
+    image = np.full((120, 120, 3), 200, dtype=np.uint8)
+    cv2.line(image, (20, 60), (100, 60), (30, 30, 180), 5)
+    result = color_scan(image)
+    assert result.shape == image.shape
+    assert result.dtype == np.uint8
+    assert result[5, 5].mean() > 180
+    assert int(result[60, 60, 2]) > int(result[60, 60, 0])
+
+
+@pytest.mark.parametrize("mode", ["original", "lightened", "bw", "color"])
+def test_scan_document_supports_every_mode(mode: str) -> None:
+    result = scan_document(make_page_image(), mode)
+    assert result.dtype == np.uint8
+    assert result.size > 0
 
 
 def test_scan_document_crops_and_binarizes_page() -> None:

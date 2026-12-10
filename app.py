@@ -9,7 +9,7 @@ from pathlib import Path
 
 import cv2
 
-from scanner import scan_document
+from scanner import FILTERS, scan_document
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -20,7 +20,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--input", required=True, help="Path to the input image.")
     parser.add_argument("--output", required=True, help="Path to write the scanned image.")
     parser.add_argument(
-        "--filter", default="bw", dest="mode", help="Filter mode (default: bw)."
+        "--filter",
+        default="bw",
+        dest="mode",
+        choices=sorted(FILTERS),
+        help="Filter mode (default: bw).",
     )
     return parser.parse_args(argv)
 

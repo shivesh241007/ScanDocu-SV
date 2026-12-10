@@ -30,6 +30,7 @@ pytest -q
 
 ## Status
 
-Milestone M2: core pipeline (`scanner.py`) with page-shape validation, an edge-closing retry, and
-the documented fallback, plus a file CLI (`app.py`). Webcam, batch/PDF, web upload, and the
-remaining filters are not implemented yet.
+Milestone M3: core pipeline (`scanner.py`) with all four filters (`original`, `lightened`, `bw`,
+`color`), high-resolution detection downscaling, page-shape validation, an edge-closing retry, and
+the documented fallback, plus a file CLI (`app.py`). Webcam, batch/PDF, and web upload are not
+implemented yet.

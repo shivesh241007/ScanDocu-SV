@@ -22,6 +22,12 @@ DETECTION_MAX_EDGE = 1600
 ADAPTIVE_BLOCK_DIVISOR = 100
 MIN_ADAPTIVE_BLOCK_SIZE = 11
 ADAPTIVE_C = 2
+CLAHE_CLIP_LIMIT = 2.0
+CLAHE_TILE_GRID = (8, 8)
+COLOR_DILATE_KERNEL = (7, 7)
+COLOR_MEDIAN_KERNEL = 21
+COLOR_DETAIL_SIGMA_S = 10
+COLOR_DETAIL_SIGMA_R = 0.15
 
 
 def _to_gray(image: np.ndarray) -> np.ndarray:
@@ -150,8 +156,35 @@ def bw_scan(image: np.ndarray) -> np.ndarray:
     )
 
 
+def original_cropped(image: np.ndarray) -> np.ndarray:
+    """Return the warped page unchanged, preserving the original colors."""
+    return image
+
+
+def lightened(image: np.ndarray) -> np.ndarray:
+    """Return a grayscale page with locally equalized contrast."""
+    clahe = cv2.createCLAHE(clipLimit=CLAHE_CLIP_LIMIT, tileGridSize=CLAHE_TILE_GRID)
+    return clahe.apply(_to_gray(image))
+
+
+def color_scan(image: np.ndarray) -> np.ndarray:
+    """Whiten the page background while preserving colored ink and stamps."""
+    bgr = image if image.ndim == 3 else cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
+    kernel = np.ones(COLOR_DILATE_KERNEL, dtype=np.uint8)
+    background = cv2.dilate(bgr, kernel)
+    background = cv2.medianBlur(background, COLOR_MEDIAN_KERNEL)
+    background = np.maximum(background, 1)
+    flattened = cv2.divide(bgr, background, scale=255)
+    return cv2.detailEnhance(
+        flattened, sigma_s=COLOR_DETAIL_SIGMA_S, sigma_r=COLOR_DETAIL_SIGMA_R
+    )
+
+
 FILTERS: dict[str, Callable[[np.ndarray], np.ndarray]] = {
+    "original": original_cropped,
+    "lightened": lightened,
     "bw": bw_scan,
+    "color": color_scan,
 }
 
 
@@ -167,7 +200,7 @@ def scan_document(image: np.ndarray, mode: str = "bw") -> np.ndarray:
 
     Args:
         image: BGR uint8 array (H x W x 3), as returned by cv2.imread or cap.read().
-        mode: One of the keys in FILTERS ("bw" for now; more added in milestone M3).
+        mode: One of the keys in FILTERS: "original", "lightened", "bw", or "color".
 
     Returns:
         The corrected page: BGR for "original"/"color", grayscale for "lightened"/"bw".
