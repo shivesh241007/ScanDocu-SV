@@ -43,6 +43,10 @@ For all user-facing interfaces:
 - Do not introduce unnecessary UI components.
 - Test responsive layouts and interaction states.
 
+## Code style
+
+- Do not use single-line comments in code. Milestone briefs are the only exception.
+
 ## Workflow
 
 1. Read `PROJECT.md` (and `TASK.md` if it exists) and confirm the current objective.
