@@ -13,6 +13,7 @@ import cv2
 import numpy as np
 from flask import Flask, render_template_string, request
 
+from batch import DEFAULT_PDF_NAME, collect_image_paths, save_pages, save_pdf
 from scanner import FILTERS, detect_page, scan_document
 from sources import from_file, from_upload, from_webcam
 
@@ -39,12 +40,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--source",
-        choices=("file", "webcam"),
+        choices=("file", "webcam", "batch"),
         default="file",
         help="Where the image comes from (default: file).",
     )
     parser.add_argument("--input", help="Path to the input image (file source).")
     parser.add_argument("--output", help="Path to write the scanned image.")
+    parser.add_argument(
+        "--pdf",
+        help="PDF output path for batch mode (default: <output>/document.pdf).",
+    )
     parser.add_argument(
         "--serve",
         action="store_true",
@@ -136,6 +141,35 @@ def run_webcam(output: Path, mode: str) -> int:
                 return 0
     except RuntimeError as error:
         raise SystemExit(str(error)) from error
+    return 0
+
+
+def run_batch(
+    input_path: Path,
+    output_dir: Path,
+    mode: str,
+    pdf_path: Path | None = None,
+) -> int:
+    """Scan every image in a file or folder and write pages plus one PDF."""
+    try:
+        paths = collect_image_paths(input_path)
+    except FileNotFoundError as error:
+        raise SystemExit(str(error)) from error
+    if not paths:
+        raise SystemExit(f"No images found in {input_path}")
+
+    pages = []
+    for path in paths:
+        try:
+            image = from_file(path)
+        except FileNotFoundError as error:
+            raise SystemExit(str(error)) from error
+        pages.append(scan_document(image, mode))
+
+    saved = save_pages(pages, output_dir)
+    target = pdf_path or output_dir / DEFAULT_PDF_NAME
+    save_pdf(pages, target)
+    print(f"Saved {len(saved)} pages and {target}")
     return 0
 
 
@@ -257,6 +291,12 @@ def main(argv: list[str] | None = None) -> int:
     if not args.output:
         raise SystemExit("--output is required when not serving the web app")
     output = Path(args.output)
+
+    if args.source == "batch":
+        if not args.input:
+            raise SystemExit("--input is required when --source is batch")
+        pdf_path = Path(args.pdf) if args.pdf else None
+        return run_batch(Path(args.input), output, args.mode, pdf_path)
 
     if args.source == "webcam":
         return run_webcam(output, args.mode)

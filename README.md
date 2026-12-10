@@ -26,8 +26,12 @@ pip install -r requirements.txt -r requirements-dev.txt
 ```powershell
 python app.py --source file --input tests\samples\page_skewed.png --output out\scan.png --filter bw
 python app.py --source webcam --output out\webcam_scan.png --filter bw
+python app.py --source batch --input tests\samples --output out\batch --filter color
 python app.py --serve --host 0.0.0.0 --port 8000
 ```
+
+Batch mode writes `page_001.png`, `page_002.png`, … and a multipage `document.pdf` into `--output`
+(override the PDF path with `--pdf`).
 
 With the webcam source, press **SPACE** to scan the current frame or **ESC** to quit. A guide box
 shows the capture area: the page must fit inside it or the scan is refused. The raw frame is saved
@@ -45,7 +49,6 @@ pytest -q
 
 ## Status
 
-Milestone M6: file, webcam, and phone-upload inputs (`sources.py`), a Flask upload page
-(`app.py --serve`), the core pipeline with all four filters, high-resolution handling, page-shape
-validation, an edge-closing retry, and the documented fallback. Batch/PDF export (M5) is still
-pending.
+All feature milestones M1–M6 are complete: file, webcam, batch/PDF, and phone-upload inputs, all
+four filters, high-resolution handling, page-shape validation, an edge-closing retry, and the
+documented fallback. Remaining: M7 polish.

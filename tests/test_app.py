@@ -62,3 +62,12 @@ def test_scan_rejects_unknown_filter() -> None:
     client = create_web_app("bw").test_client()
     response = client.post("/scan", data={"filter": "nope"})
     assert response.status_code == 400
+
+
+def test_run_batch_writes_pages_and_pdf(tmp_path: Path) -> None:
+    from app import run_batch
+
+    assert run_batch(SAMPLES, tmp_path, "bw") == 0
+    assert (tmp_path / "page_001.png").exists()
+    assert (tmp_path / "page_002.png").exists()
+    assert (tmp_path / "document.pdf").exists()
