@@ -34,6 +34,15 @@ them unless asked.
 
 Full details live in `PROJECT.md`; this file only points you there.
 
+## Frontend design requirements (permanent)
+
+For all user-facing interfaces:
+- Read and follow the `no-slop-ui` skill.
+- Prioritize usability and visual clarity.
+- Avoid generic AI-generated design patterns.
+- Do not introduce unnecessary UI components.
+- Test responsive layouts and interaction states.
+
 ## Workflow
 
 1. Read `PROJECT.md` (and `TASK.md` if it exists) and confirm the current objective.
