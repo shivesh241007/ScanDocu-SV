@@ -30,4 +30,5 @@ pytest -q
 
 ## Status
 
-Repository initialized; application features are not implemented yet.
+Milestone M1: core pipeline for a single image in `bw` mode (`scanner.py`) plus a file CLI
+(`app.py`). Webcam, batch/PDF, web upload, and the remaining filters are not implemented yet.
