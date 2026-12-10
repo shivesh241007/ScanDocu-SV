@@ -1,9 +1,19 @@
-"""Unit tests for the core scanning pipeline (milestone M1)."""
+"""Unit tests for the core scanning pipeline (milestones M1 and M2)."""
+from pathlib import Path
+
 import cv2
 import numpy as np
 import pytest
 
-from scanner import bw_scan, order_corners, scan_document
+from scanner import (
+    bw_scan,
+    close_edges,
+    find_page_contour,
+    order_corners,
+    scan_document,
+)
+
+SAMPLES = Path(__file__).parent / "samples"
 
 
 def make_page_image() -> np.ndarray:
@@ -19,6 +29,15 @@ def test_order_corners_returns_tl_tr_br_bl() -> None:
     square = np.array([[10, 10], [100, 10], [100, 100], [10, 100]], dtype=np.float32)
     ordered = order_corners(square[[2, 0, 3, 1]])
     assert ordered.tolist() == [[10, 10], [100, 10], [100, 100], [10, 100]]
+
+
+def test_order_corners_handles_rotated_quad() -> None:
+    diamond = np.array([[50, 0], [100, 50], [50, 100], [0, 50]], dtype=np.float32)
+    top_left, top_right, bottom_right, bottom_left = order_corners(diamond)
+    assert top_left[0] < top_right[0]
+    assert bottom_left[0] < bottom_right[0]
+    assert top_left[1] < bottom_left[1]
+    assert top_right[1] < bottom_right[1]
 
 
 def test_bw_scan_is_binary() -> None:
@@ -37,10 +56,51 @@ def test_scan_document_crops_and_binarizes_page() -> None:
     assert result.shape[1] < 640
 
 
+def test_scan_document_handles_rotated_page() -> None:
+    image = make_page_image()
+    matrix = cv2.getRotationMatrix2D((320, 240), 12, 1.0)
+    rotated = cv2.warpAffine(image, matrix, (640, 480), borderValue=(30, 30, 30))
+    result = scan_document(rotated, "bw")
+    assert result.ndim == 2
+    assert result.size > 0
+
+
+def test_scan_document_handles_low_contrast_page() -> None:
+    image = np.full((240, 320, 3), 120, dtype=np.uint8)
+    page = np.array([[40, 30], [280, 20], [290, 210], [30, 205]], dtype=np.int32)
+    cv2.fillConvexPoly(image, page, (165, 165, 165))
+    result = scan_document(image, "bw")
+    assert result.ndim == 2
+    assert result.size > 0
+
+
 def test_scan_document_without_page_falls_back_to_full_frame() -> None:
     blank = np.full((100, 120, 3), 200, dtype=np.uint8)
     result = scan_document(blank, "bw")
     assert result.shape == (100, 120)
+
+
+def test_find_page_contour_rejects_thin_shapes() -> None:
+    edges = np.zeros((300, 300), dtype=np.uint8)
+    cv2.rectangle(edges, (5, 125), (295, 175), 255, -1)
+    assert find_page_contour(edges) is None
+
+
+def test_close_edges_bridges_small_gaps() -> None:
+    edges = np.zeros((100, 100), dtype=np.uint8)
+    edges[40:60, 40] = 255
+    edges[40:60, 44] = 255
+    closed = close_edges(edges)
+    assert closed[50, 42] == 255
+
+
+@pytest.mark.parametrize("name", ["page_skewed.png", "page_low_contrast.png"])
+def test_scan_document_on_sample_files(name: str) -> None:
+    image = cv2.imread(str(SAMPLES / name))
+    assert image is not None
+    result = scan_document(image, "bw")
+    assert result.ndim == 2
+    assert result.size > 0
 
 
 def test_unknown_filter_raises() -> None:

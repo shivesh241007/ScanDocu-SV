@@ -30,5 +30,6 @@ pytest -q
 
 ## Status
 
-Milestone M1: core pipeline for a single image in `bw` mode (`scanner.py`) plus a file CLI
-(`app.py`). Webcam, batch/PDF, web upload, and the remaining filters are not implemented yet.
+Milestone M2: core pipeline (`scanner.py`) with page-shape validation, an edge-closing retry, and
+the documented fallback, plus a file CLI (`app.py`). Webcam, batch/PDF, web upload, and the
+remaining filters are not implemented yet.

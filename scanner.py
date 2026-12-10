@@ -15,6 +15,9 @@ CANNY_LOW = 75
 CANNY_HIGH = 200
 CONTOUR_APPROX_EPSILON = 0.02
 MIN_PAGE_AREA_RATIO = 0.10
+MIN_ASPECT_RATIO = 0.2
+MAX_ASPECT_RATIO = 5.0
+EDGE_CLOSE_KERNEL = (5, 5)
 ADAPTIVE_BLOCK_SIZE = 11
 ADAPTIVE_C = 2
 
@@ -36,19 +39,36 @@ def detect_edges(blurred: np.ndarray) -> np.ndarray:
     return cv2.Canny(blurred, CANNY_LOW, CANNY_HIGH)
 
 
+def close_edges(edges: np.ndarray) -> np.ndarray:
+    """Bridge small gaps in an edge map so the page outline stays connected."""
+    kernel = np.ones(EDGE_CLOSE_KERNEL, dtype=np.uint8)
+    return cv2.morphologyEx(edges, cv2.MORPH_CLOSE, kernel)
+
+
+def _is_page_candidate(contour: np.ndarray, frame_area: int) -> bool:
+    """Return True if *contour* is large enough and page-shaped."""
+    if cv2.contourArea(contour) < MIN_PAGE_AREA_RATIO * frame_area:
+        return False
+    _, _, width, height = cv2.boundingRect(contour)
+    if width == 0 or height == 0:
+        return False
+    aspect = width / height
+    return MIN_ASPECT_RATIO <= aspect <= MAX_ASPECT_RATIO
+
+
 def find_page_contour(edges: np.ndarray) -> np.ndarray | None:
-    """Return the largest 4-point contour in *edges*, or None if there is none."""
+    """Return the largest page-like 4-point contour in *edges*, or None."""
     contours, _ = cv2.findContours(edges, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     if not contours:
         return None
 
     frame_area = edges.shape[0] * edges.shape[1]
     for contour in sorted(contours, key=cv2.contourArea, reverse=True):
-        if cv2.contourArea(contour) < MIN_PAGE_AREA_RATIO * frame_area:
-            break
+        if not _is_page_candidate(contour, frame_area):
+            continue
         perimeter = cv2.arcLength(contour, True)
         approx = cv2.approxPolyDP(contour, CONTOUR_APPROX_EPSILON * perimeter, True)
-        if len(approx) == 4:
+        if len(approx) == 4 and cv2.isContourConvex(approx):
             return approx.reshape(4, 2)
     return None
 
@@ -56,15 +76,11 @@ def find_page_contour(edges: np.ndarray) -> np.ndarray | None:
 def order_corners(points: np.ndarray) -> np.ndarray:
     """Order four points as top-left, top-right, bottom-right, bottom-left."""
     pts = np.asarray(points, dtype=np.float32).reshape(4, 2)
-    ordered = np.zeros((4, 2), dtype=np.float32)
-
-    coordinate_sum = pts.sum(axis=1)
-    coordinate_diff = np.diff(pts, axis=1).ravel()
-    ordered[0] = pts[np.argmin(coordinate_sum)]
-    ordered[2] = pts[np.argmax(coordinate_sum)]
-    ordered[1] = pts[np.argmin(coordinate_diff)]
-    ordered[3] = pts[np.argmax(coordinate_diff)]
-    return ordered
+    center = pts.mean(axis=0)
+    angles = np.arctan2(pts[:, 1] - center[1], pts[:, 0] - center[0])
+    cyclic = pts[np.argsort(angles)]
+    start = int(np.argmin(cyclic.sum(axis=1)))
+    return np.roll(cyclic, -start, axis=0)
 
 
 def warp(image: np.ndarray, corners: np.ndarray) -> np.ndarray:
@@ -141,5 +157,7 @@ def scan_document(image: np.ndarray, mode: str = "bw") -> np.ndarray:
 
     edges = detect_edges(preprocess(image))
     corners = find_page_contour(edges)
+    if corners is None:
+        corners = find_page_contour(close_edges(edges))
     page = warp(image, corners) if corners is not None else image
     return apply_filter(page, mode)
