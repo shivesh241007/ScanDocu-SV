@@ -5,7 +5,7 @@ import cv2
 import numpy as np
 import pytest
 
-from sources import from_file, from_webcam
+from sources import WEBCAM_HEIGHT, WEBCAM_WIDTH, from_file, from_webcam
 
 SAMPLES = Path(__file__).parent / "samples"
 
@@ -25,8 +25,13 @@ class FakeCapture:
     def __init__(self, frames: list[np.ndarray]) -> None:
         self.frames = frames
         self.released = False
+        self.properties: dict[int, float] = {}
 
     def isOpened(self) -> bool:
+        return True
+
+    def set(self, prop: int, value: float) -> bool:
+        self.properties[prop] = value
         return True
 
     def read(self) -> tuple[bool, np.ndarray | None]:
@@ -46,6 +51,8 @@ def test_from_webcam_yields_frames_and_releases(monkeypatch: pytest.MonkeyPatch)
     frames = from_webcam()
     frame = next(frames)
     assert frame.shape == (10, 10, 3)
+    assert fake.properties[cv2.CAP_PROP_FRAME_WIDTH] == WEBCAM_WIDTH
+    assert fake.properties[cv2.CAP_PROP_FRAME_HEIGHT] == WEBCAM_HEIGHT
     frames.close()
     assert fake.released
 

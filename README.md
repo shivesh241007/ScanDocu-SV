@@ -28,7 +28,9 @@ python app.py --source file --input tests\samples\page_skewed.png --output out\s
 python app.py --source webcam --output out\webcam_scan.png --filter bw
 ```
 
-With the webcam source, press **SPACE** to scan the current frame or **ESC** to quit.
+With the webcam source, press **SPACE** to scan the current frame or **ESC** to quit. The raw frame
+is saved next to the scan (for example `out\webcam_scan_raw.png`) so detection problems can be
+diagnosed.
 
 ## Verify
 

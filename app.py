@@ -50,6 +50,11 @@ def save_image(image: np.ndarray, path: Path) -> None:
     print(f"Saved {path}")
 
 
+def raw_output_path(output: Path) -> Path:
+    """Return the sibling path used to keep the unprocessed webcam frame."""
+    return output.with_name(f"{output.stem}_raw{output.suffix}")
+
+
 def run_webcam(output: Path, mode: str) -> int:
     """Preview the webcam; SPACE scans and saves the current frame, ESC quits."""
     try:
@@ -60,6 +65,7 @@ def run_webcam(output: Path, mode: str) -> int:
                 if key == ESC_KEY:
                     return 0
                 if key == SPACE_KEY:
+                    save_image(frame, raw_output_path(output))
                     save_image(scan_document(frame, mode), output)
                     return 0
     except RuntimeError as error:
