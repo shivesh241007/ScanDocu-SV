@@ -5,14 +5,16 @@ Wires input sources -> scanner.scan_document -> output. Holds no image-processin
 from __future__ import annotations
 
 import argparse
+import base64
 from contextlib import closing
 from pathlib import Path
 
 import cv2
 import numpy as np
+from flask import Flask, render_template_string, request
 
 from scanner import FILTERS, detect_page, scan_document
-from sources import from_file, from_webcam
+from sources import from_file, from_upload, from_webcam
 
 WINDOW_NAME = "ScanDocu"
 SPACE_KEY = 32
@@ -25,6 +27,9 @@ GUIDE_TEXT_SCALE = 0.6
 NO_PAGE_TEXT = "No page detected - move back and fit the page in the box"
 WARNING_COLOR = (0, 0, 255)
 WARNING_HOLD_MS = 700
+DEFAULT_HOST = "0.0.0.0"
+DEFAULT_PORT = 8000
+MAX_UPLOAD_BYTES = 16 * 1024 * 1024
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -39,7 +44,23 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Where the image comes from (default: file).",
     )
     parser.add_argument("--input", help="Path to the input image (file source).")
-    parser.add_argument("--output", required=True, help="Path to write the scanned image.")
+    parser.add_argument("--output", help="Path to write the scanned image.")
+    parser.add_argument(
+        "--serve",
+        action="store_true",
+        help="Start the mobile upload web server instead of scanning one image.",
+    )
+    parser.add_argument(
+        "--host",
+        default=DEFAULT_HOST,
+        help=f"Web server host (default: {DEFAULT_HOST}).",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=DEFAULT_PORT,
+        help=f"Web server port (default: {DEFAULT_PORT}).",
+    )
     parser.add_argument(
         "--filter",
         default="bw",
@@ -118,9 +139,123 @@ def run_webcam(output: Path, mode: str) -> int:
     return 0
 
 
+UPLOAD_TEMPLATE = """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ScanDocu</title>
+<style>
+:root { color-scheme: light; }
+body { margin: 0; font-family: system-ui, -apple-system, sans-serif; color: #1f2328; background: #ffffff; }
+main { max-width: 560px; margin: 0 auto; padding: 32px 20px 48px; }
+h1 { margin: 0 0 4px; font-size: 20px; font-weight: 600; }
+p { margin: 0 0 24px; color: #59636e; font-size: 14px; }
+label { display: block; margin: 16px 0 6px; font-size: 14px; font-weight: 500; }
+input[type="file"], select { width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid #d0d7de; border-radius: 8px; background: #ffffff; font: inherit; }
+button { width: 100%; margin-top: 20px; padding: 11px 16px; border: 1px solid #1f2328; border-radius: 8px; background: #1f2328; color: #ffffff; font: inherit; font-weight: 500; }
+button:hover { background: #32383f; }
+img { width: 100%; margin-top: 24px; border: 1px solid #d0d7de; border-radius: 8px; }
+a { display: inline-block; margin-top: 12px; color: #1f2328; font-size: 14px; }
+.error { margin-top: 16px; color: #b42318; font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+<h1>ScanDocu</h1>
+<p>Photograph a page, choose a filter, and get a cleaned scan.</p>
+<form method="post" action="/scan" enctype="multipart/form-data">
+<label for="image">Photo</label>
+<input id="image" type="file" name="image" accept="image/*" capture="environment" required>
+<label for="filter">Filter</label>
+<select id="filter" name="filter">
+{% for name in filters %}
+<option value="{{ name }}"{% if name == selected %} selected{% endif %}>{{ name }}</option>
+{% endfor %}
+</select>
+<button type="submit">Scan</button>
+</form>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% if result %}
+<img src="{{ result }}" alt="Scanned page">
+<a href="{{ result }}" download="scan.png">Download scan</a>
+{% endif %}
+</main>
+</body>
+</html>
+"""
+
+
+def create_web_app(default_mode: str = "bw") -> Flask:
+    """Build the Flask app that serves the mobile upload page."""
+    web_app = Flask(__name__)
+    web_app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES
+
+    def render_page(
+        result: str | None = None,
+        error: str | None = None,
+        selected: str = default_mode,
+        status: int = 200,
+    ) -> tuple[str, int]:
+        page = render_template_string(
+            UPLOAD_TEMPLATE,
+            filters=sorted(FILTERS),
+            selected=selected,
+            result=result,
+            error=error,
+        )
+        return page, status
+
+    @web_app.get("/")
+    def index() -> tuple[str, int]:
+        return render_page()
+
+    @web_app.post("/scan")
+    def scan() -> tuple[str, int]:
+        selected = request.form.get("filter", default_mode)
+        if selected not in FILTERS:
+            return render_page(error="Unknown filter.", status=400)
+
+        upload = request.files.get("image")
+        if upload is None or not upload.filename:
+            return render_page(error="Choose an image first.", selected=selected, status=400)
+
+        try:
+            image = from_upload(upload.read())
+        except ValueError:
+            return render_page(
+                error="That file is not a readable image.",
+                selected=selected,
+                status=400,
+            )
+
+        scanned = scan_document(image, selected)
+        ok, encoded = cv2.imencode(".png", scanned)
+        if not ok:
+            return render_page(
+                error="Could not encode the scan.",
+                selected=selected,
+                status=500,
+            )
+
+        data_uri = "data:image/png;base64," + base64.b64encode(encoded.tobytes()).decode(
+            "ascii"
+        )
+        return render_page(result=data_uri, selected=selected)
+
+    return web_app
+
+
 def main(argv: list[str] | None = None) -> int:
-    """Run one capture through the scanner and write the result."""
+    """Run one capture through the scanner or start the mobile web server."""
     args = parse_args(argv)
+
+    if args.serve:
+        create_web_app(args.mode).run(host=args.host, port=args.port)
+        return 0
+
+    if not args.output:
+        raise SystemExit("--output is required when not serving the web app")
     output = Path(args.output)
 
     if args.source == "webcam":

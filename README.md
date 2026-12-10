@@ -26,11 +26,15 @@ pip install -r requirements.txt -r requirements-dev.txt
 ```powershell
 python app.py --source file --input tests\samples\page_skewed.png --output out\scan.png --filter bw
 python app.py --source webcam --output out\webcam_scan.png --filter bw
+python app.py --serve --host 0.0.0.0 --port 8000
 ```
 
 With the webcam source, press **SPACE** to scan the current frame or **ESC** to quit. A guide box
 shows the capture area: the page must fit inside it or the scan is refused. The raw frame is saved
 next to the scan (for example `out\webcam_scan_raw.png`) so detection problems can be diagnosed.
+
+With `--serve`, open `http://<laptop-ip>:8000` on a phone connected to the same Wi-Fi network and
+upload a photo from the phone camera.
 
 ## Verify
 
@@ -41,6 +45,7 @@ pytest -q
 
 ## Status
 
-Milestone M4: file and webcam input (`sources.py`), the core pipeline with all four filters,
-high-resolution detection downscaling, page-shape validation, an edge-closing retry, and the
-documented fallback, plus a CLI (`app.py`). Batch/PDF and web upload are not implemented yet.
+Milestone M6: file, webcam, and phone-upload inputs (`sources.py`), a Flask upload page
+(`app.py --serve`), the core pipeline with all four filters, high-resolution handling, page-shape
+validation, an edge-closing retry, and the documented fallback. Batch/PDF export (M5) is still
+pending.

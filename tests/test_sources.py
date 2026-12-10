@@ -5,7 +5,14 @@ import cv2
 import numpy as np
 import pytest
 
-from sources import WEBCAM_HEIGHT, WEBCAM_WIDTH, from_file, from_webcam
+from sources import (
+    UPLOAD_MAX_EDGE,
+    WEBCAM_HEIGHT,
+    WEBCAM_WIDTH,
+    from_file,
+    from_upload,
+    from_webcam,
+)
 
 SAMPLES = Path(__file__).parent / "samples"
 
@@ -19,6 +26,27 @@ def test_from_file_loads_image() -> None:
 def test_from_file_raises_on_missing_path() -> None:
     with pytest.raises(FileNotFoundError):
         from_file(SAMPLES / "missing.png")
+
+
+def test_from_upload_decodes_image() -> None:
+    image = cv2.imread(str(SAMPLES / "page_skewed.png"))
+    ok, encoded = cv2.imencode(".png", image)
+    assert ok
+    decoded = from_upload(encoded.tobytes())
+    assert decoded.shape == image.shape
+
+
+def test_from_upload_bounds_large_image() -> None:
+    image = np.zeros((3000, 4000, 3), dtype=np.uint8)
+    ok, encoded = cv2.imencode(".png", image)
+    assert ok
+    decoded = from_upload(encoded.tobytes())
+    assert max(decoded.shape[:2]) <= UPLOAD_MAX_EDGE
+
+
+def test_from_upload_rejects_invalid_bytes() -> None:
+    with pytest.raises(ValueError):
+        from_upload(b"not an image")
 
 
 class FakeCapture:
