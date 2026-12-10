@@ -78,7 +78,7 @@ def test_color_scan_whitens_background_and_keeps_ink() -> None:
     result = color_scan(image)
     assert result.shape == image.shape
     assert result.dtype == np.uint8
-    assert result[5, 5].mean() > 180
+    assert 180 < result[5, 5].mean() <= 240
     assert int(result[60, 60, 2]) > int(result[60, 60, 0])
 
 

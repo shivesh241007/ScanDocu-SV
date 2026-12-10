@@ -13,11 +13,13 @@ import numpy as np
 BLUR_KERNEL = (5, 5)
 CANNY_LOW = 75
 CANNY_HIGH = 200
-CONTOUR_APPROX_EPSILON = 0.02
+CANNY_THRESHOLDS = ((CANNY_LOW, CANNY_HIGH), (40, 120), (25, 80))
+QUAD_APPROX_EPSILONS = (0.02, 0.03, 0.05)
 MIN_PAGE_AREA_RATIO = 0.10
-MIN_ASPECT_RATIO = 0.2
-MAX_ASPECT_RATIO = 5.0
+MAX_PAGE_AREA_RATIO = 0.95
+MAX_PAGE_ASPECT = 5.0
 EDGE_CLOSE_KERNEL = (5, 5)
+PAPER_CLOSE_KERNEL = (7, 7)
 DETECTION_MAX_EDGE = 1600
 ADAPTIVE_BLOCK_DIVISOR = 100
 MIN_ADAPTIVE_BLOCK_SIZE = 11
@@ -26,8 +28,10 @@ CLAHE_CLIP_LIMIT = 2.0
 CLAHE_TILE_GRID = (8, 8)
 COLOR_DILATE_KERNEL = (7, 7)
 COLOR_MEDIAN_KERNEL = 21
-COLOR_DETAIL_SIGMA_S = 10
-COLOR_DETAIL_SIGMA_R = 0.15
+COLOR_SCAN_SCALE = 230
+COLOR_BILATERAL_DIAMETER = 5
+COLOR_BILATERAL_SIGMA_COLOR = 40
+COLOR_BILATERAL_SIGMA_SPACE = 40
 
 
 def _to_gray(image: np.ndarray) -> np.ndarray:
@@ -59,9 +63,13 @@ def preprocess(image: np.ndarray) -> np.ndarray:
     return cv2.GaussianBlur(_to_gray(image), BLUR_KERNEL, 0)
 
 
-def detect_edges(blurred: np.ndarray) -> np.ndarray:
+def detect_edges(
+    blurred: np.ndarray,
+    low: int = CANNY_LOW,
+    high: int = CANNY_HIGH,
+) -> np.ndarray:
     """Run Canny edge detection on a preprocessed grayscale image."""
-    return cv2.Canny(blurred, CANNY_LOW, CANNY_HIGH)
+    return cv2.Canny(blurred, low, high)
 
 
 def close_edges(edges: np.ndarray) -> np.ndarray:
@@ -70,32 +78,59 @@ def close_edges(edges: np.ndarray) -> np.ndarray:
     return cv2.morphologyEx(edges, cv2.MORPH_CLOSE, kernel)
 
 
-def _is_page_candidate(contour: np.ndarray, frame_area: int) -> bool:
-    """Return True if *contour* is large enough and page-shaped."""
-    if cv2.contourArea(contour) < MIN_PAGE_AREA_RATIO * frame_area:
-        return False
-    _, _, width, height = cv2.boundingRect(contour)
-    if width == 0 or height == 0:
-        return False
-    aspect = width / height
-    return MIN_ASPECT_RATIO <= aspect <= MAX_ASPECT_RATIO
+def _paper_mask(gray: np.ndarray) -> np.ndarray:
+    """Segment the bright paper region with Otsu thresholding."""
+    blurred = cv2.GaussianBlur(gray, BLUR_KERNEL, 0)
+    _, mask = cv2.threshold(blurred, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    kernel = np.ones(PAPER_CLOSE_KERNEL, dtype=np.uint8)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel, iterations=2)
+    return cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel, iterations=1)
+
+
+def _quad_from_contour(contour: np.ndarray) -> np.ndarray:
+    """Approximate *contour* to four corners, falling back to its rotated rectangle."""
+    perimeter = cv2.arcLength(contour, True)
+    for epsilon in QUAD_APPROX_EPSILONS:
+        approx = cv2.approxPolyDP(contour, epsilon * perimeter, True)
+        if len(approx) == 4 and cv2.isContourConvex(approx):
+            return approx.reshape(4, 2).astype(np.float32)
+    return cv2.boxPoints(cv2.minAreaRect(contour)).astype(np.float32)
+
+
+def _page_score(quad: np.ndarray, frame_area: int) -> float:
+    """Score how much *quad* looks like a page; 0 means reject."""
+    area = cv2.contourArea(quad)
+    area_ratio = area / frame_area
+    if not MIN_PAGE_AREA_RATIO <= area_ratio <= MAX_PAGE_AREA_RATIO:
+        return 0.0
+    (_, _), (width, height), _ = cv2.minAreaRect(quad)
+    rectangle_area = width * height
+    if rectangle_area <= 0 or width <= 0 or height <= 0:
+        return 0.0
+    aspect = max(width, height) / min(width, height)
+    if aspect > MAX_PAGE_ASPECT:
+        return 0.0
+    return area_ratio * (area / rectangle_area)
+
+
+def _best_quad(mask: np.ndarray) -> tuple[np.ndarray | None, float]:
+    """Return the best-scoring page quad in *mask* and its score."""
+    frame_area = mask.shape[0] * mask.shape[1]
+    contours, _ = cv2.findContours(mask, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
+    best_quad = None
+    best_score = 0.0
+    for contour in contours:
+        quad = _quad_from_contour(contour)
+        score = _page_score(quad, frame_area)
+        if score > best_score:
+            best_quad, best_score = quad, score
+    return best_quad, best_score
 
 
 def find_page_contour(edges: np.ndarray) -> np.ndarray | None:
-    """Return the largest page-like 4-point contour in *edges*, or None."""
-    contours, _ = cv2.findContours(edges, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    if not contours:
-        return None
-
-    frame_area = edges.shape[0] * edges.shape[1]
-    for contour in sorted(contours, key=cv2.contourArea, reverse=True):
-        if not _is_page_candidate(contour, frame_area):
-            continue
-        perimeter = cv2.arcLength(contour, True)
-        approx = cv2.approxPolyDP(contour, CONTOUR_APPROX_EPSILON * perimeter, True)
-        if len(approx) == 4 and cv2.isContourConvex(approx):
-            return approx.reshape(4, 2)
-    return None
+    """Return the best page-like quadrilateral in *edges*, or None."""
+    quad, score = _best_quad(edges)
+    return quad if score > 0 else None
 
 
 def order_corners(points: np.ndarray) -> np.ndarray:
@@ -174,9 +209,12 @@ def color_scan(image: np.ndarray) -> np.ndarray:
     background = cv2.dilate(bgr, kernel)
     background = cv2.medianBlur(background, COLOR_MEDIAN_KERNEL)
     background = np.maximum(background, 1)
-    flattened = cv2.divide(bgr, background, scale=255)
-    return cv2.detailEnhance(
-        flattened, sigma_s=COLOR_DETAIL_SIGMA_S, sigma_r=COLOR_DETAIL_SIGMA_R
+    flattened = cv2.divide(bgr, background, scale=COLOR_SCAN_SCALE)
+    return cv2.bilateralFilter(
+        flattened,
+        COLOR_BILATERAL_DIAMETER,
+        COLOR_BILATERAL_SIGMA_COLOR,
+        COLOR_BILATERAL_SIGMA_SPACE,
     )
 
 
@@ -198,13 +236,25 @@ def apply_filter(image: np.ndarray, mode: str) -> np.ndarray:
 def detect_page(image: np.ndarray) -> np.ndarray | None:
     """Return the page corners in *image* (TL, TR, BR, BL), or None if not found."""
     detection_image, scale = _downscale_for_detection(image)
-    edges = detect_edges(preprocess(detection_image))
-    corners = find_page_contour(edges)
-    if corners is None:
-        corners = find_page_contour(close_edges(edges))
-    if corners is None:
+    gray = preprocess(detection_image)
+
+    masks = []
+    for low, high in CANNY_THRESHOLDS:
+        edges = detect_edges(gray, low, high)
+        masks.append(edges)
+        masks.append(close_edges(edges))
+    masks.append(_paper_mask(gray))
+
+    best_quad = None
+    best_score = 0.0
+    for mask in masks:
+        quad, score = _best_quad(mask)
+        if score > best_score:
+            best_quad, best_score = quad, score
+    if best_quad is None:
         return None
-    corners = corners * np.array(scale, dtype=np.float32)
+
+    corners = best_quad * np.array(scale, dtype=np.float32)
     height, width = image.shape[:2]
     corners[:, 0] = np.clip(corners[:, 0], 0, width - 1)
     corners[:, 1] = np.clip(corners[:, 1], 0, height - 1)
